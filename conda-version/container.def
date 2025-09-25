@@ -1,0 +1,179 @@
+Bootstrap: docker
+From: rocker/tidyverse:latest
+
+%post
+    # Update and install system dependencies
+    apt-get update && apt-get install -y \
+        libxml2-dev \
+        libcurl4-openssl-dev \
+        libssl-dev \
+        libgit2-dev \
+        libfontconfig1-dev \
+        libharfbuzz-dev \
+        libfribidi-dev \
+        libhdf5-dev \
+        libgeos-dev \
+        libproj-dev \
+        libgdal-dev \
+        libudunits2-dev \
+        libnode-dev \
+        libcairo2-dev \
+        libxt-dev \
+        libglpk-dev \
+        build-essential \
+        cmake \
+        pkg-config \
+        gfortran \
+        libblas-dev \
+        liblapack-dev \
+        libffi-dev \
+        zlib1g-dev \
+        libbz2-dev \
+        liblzma-dev \
+        libncurses5-dev \
+        libreadline-dev \
+        libsqlite3-dev \
+        wget \
+        curl \
+        bzip2
+
+    # Create project directory structure
+    mkdir -p /project/{R_libs,conda}
+    chmod 755 /project/{R_libs,conda}
+
+    # Install micromamba
+    wget -qO- https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bin/micromamba
+    mv bin/micromamba /usr/local/bin/
+    
+    # Initialize micromamba and create base environment
+    export MAMBA_ROOT_PREFIX="/project/conda"
+    /usr/local/bin/micromamba create -p /project/conda/envs/python -c conda-forge \
+        python=3.11 \
+        pip \
+        jupyter \
+        jupyterlab \
+        ipykernel \
+        pandas \
+        numpy \
+        scipy \
+        matplotlib \
+        seaborn \
+        scikit-learn \
+        scanpy \
+        -y
+
+    # Install IRkernel and reticulate for R
+    R -e "install.packages(c('IRkernel', 'reticulate'), repos='https://cran.rstudio.com/')"
+    
+    # Activate conda environment and install IRkernel spec
+    export MAMBA_ROOT_PREFIX="/project/conda"
+    eval "$(/usr/local/bin/micromamba shell hook --shell bash)"
+    micromamba activate /project/conda/envs/python
+    R -e "IRkernel::installspec(user = FALSE)"
+
+    # Create activation script
+    cat > /project/activate_conda.sh << 'EOF'
+#!/bin/bash
+export MAMBA_ROOT_PREFIX="/project/conda"
+eval "$(/usr/local/bin/micromamba shell hook --shell bash)"
+micromamba activate /project/conda/envs/python
+echo "Conda environment activated"
+echo "Python path: $(which python)"
+echo "Conda environment: $CONDA_DEFAULT_ENV"
+EOF
+    chmod +x /project/activate_conda.sh
+
+    # Create wrapper scripts for jupyter
+    cat > /usr/local/bin/jupyter-lab << 'EOF'
+#!/bin/bash
+export MAMBA_ROOT_PREFIX="/project/conda"
+eval "$(/usr/local/bin/micromamba shell hook --shell bash)"
+micromamba activate /project/conda/envs/python
+exec jupyter-lab "$@"
+EOF
+    chmod +x /usr/local/bin/jupyter-lab
+
+    cat > /usr/local/bin/jupyter-notebook << 'EOF'
+#!/bin/bash
+export MAMBA_ROOT_PREFIX="/project/conda"
+eval "$(/usr/local/bin/micromamba shell hook --shell bash)"
+micromamba activate /project/conda/envs/python
+exec jupyter-notebook "$@"
+EOF
+    chmod +x /usr/local/bin/jupyter-notebook
+
+    # Create conda/pip wrapper for user installations
+    cat > /usr/local/bin/conda-install << 'EOF'
+#!/bin/bash
+export MAMBA_ROOT_PREFIX="/project/conda"
+eval "$(/usr/local/bin/micromamba shell hook --shell bash)"
+micromamba activate /project/conda/envs/python
+exec micromamba install -c conda-forge "$@"
+EOF
+    chmod +x /usr/local/bin/conda-install
+
+    cat > /usr/local/bin/pip-conda << 'EOF'
+#!/bin/bash
+export MAMBA_ROOT_PREFIX="/project/conda"
+eval "$(/usr/local/bin/micromamba shell hook --shell bash)"
+micromamba activate /project/conda/envs/python
+exec pip "$@"
+EOF
+    chmod +x /usr/local/bin/pip-conda
+
+    # Create R profile to automatically configure reticulate for conda
+    cat > /project/.Rprofile << 'EOF'
+# Automatically configure reticulate to use project conda environment
+if (requireNamespace("reticulate", quietly = TRUE)) {
+    reticulate::use_condaenv("/project/conda/envs/python", required = TRUE)
+}
+EOF
+
+%environment
+    # R environment variables
+    export R_LIBS_USER="/project/R_libs"
+    export LC_ALL=C
+    
+    # Conda environment variables
+    export MAMBA_ROOT_PREFIX="/project/conda"
+    export PATH="/project/conda/envs/python/bin:/usr/local/bin:$PATH"
+    export CONDA_DEFAULT_ENV="/project/conda/envs/python"
+    export LANG=C.UTF-8
+
+%startscript
+    # Initialize micromamba
+    eval "$(/usr/local/bin/micromamba shell hook --shell bash)"
+    micromamba activate /project/conda/envs/python
+
+%runscript
+    # Activate conda environment and run command
+    export MAMBA_ROOT_PREFIX="/project/conda"
+    eval "$(/usr/local/bin/micromamba shell hook --shell bash)"
+    micromamba activate /project/conda/envs/python
+    exec "$@"
+
+%labels
+    Author YourName
+    Version 3.0
+    Description R/RStudio and Python/Jupyter container with micromamba environment
+    Base_R_Image rocker/tidyverse:latest
+
+%help
+    This container provides a combined R/RStudio and Python/Jupyter environment
+    using micromamba for Python package management.
+    
+    Features:
+    - RStudio with R packages in /project/R_libs
+    - Micromamba Python environment in /project/conda/envs/python
+    - Jupyter Lab/Notebook with scanpy pre-installed
+    - IRkernel for using R in Jupyter notebooks
+    
+    Usage:
+    - Start RStudio: Normal rocker container usage
+    - Start Jupyter Lab: jupyter-lab --ip=0.0.0.0 --port=8888
+    - Start Jupyter Notebook: jupyter-notebook --ip=0.0.0.0 --port=8888
+    - Install conda packages: conda-install package_name
+    - Install pip packages: pip-conda install package_name
+    - Activate conda env manually: source /project/activate_conda.sh
+    
+    The conda environment is automatically activated when running commands.

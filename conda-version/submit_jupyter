@@ -1,0 +1,21 @@
+# HTCondor submission file for Jupyter Lab
+# Usage: condor_submit submit_jupyter
+# Uses hardcoded container: container.sif
+
+getenv       = true
+executable   = run_jupyter_condor.sh
+log          = jupyter.log
+output       = jupyter.out
+error        = jupyter.error
+request_cpus = 1
+#request_memory = 2GB
+
+# Set longer job duration since Jupyter sessions can run for hours
+periodic_remove = false
+
+# Email notifications (optional - uncomment and set your email)
+# notification = Complete
+# notify_user = your.email@ki.se
+
+# No machine requirements - can run on any node since we SSH to the right one
+queue 1
